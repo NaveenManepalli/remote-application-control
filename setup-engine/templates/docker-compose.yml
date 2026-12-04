@@ -1,0 +1,57 @@
+# %%PROJECT_NAME%% — local development stack.
+# Baseline is Postgres only → start just that:   docker compose up -d postgres
+# Optional services (object store, queue) come up with a full `docker compose up -d`.
+# Postgres is reachable on the host at :%%DB_HOST_PORT%%.
+
+services:
+  postgres:
+    image: postgres:%%POSTGRES_VERSION%%-alpine
+    container_name: %%PROJECT_SLUG%%-postgres
+    environment:
+      POSTGRES_DB: %%DB_NAME%%
+      POSTGRES_USER: %%DB_USER%%
+      POSTGRES_PASSWORD: %%DB_PASSWORD%%
+    ports:
+      # Host port %%DB_HOST_PORT%% → avoids conflict with any Postgres already on 5432.
+      - "%%DB_HOST_PORT%%:5432"
+    volumes:
+      - %%PROJECT_SLUG%%_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U %%DB_USER%%"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+%%#if OBJECT_STORE%%
+  # S3-compatible local object storage (console on :9001).
+  minio:
+    image: minio/minio:latest
+    container_name: %%PROJECT_SLUG%%-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: %%DB_USER%%
+      MINIO_ROOT_PASSWORD: %%DB_PASSWORD%%
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - %%PROJECT_SLUG%%_miniodata:/data
+%%/if%%
+%%#if QUEUE%%
+  # Message broker (management UI on :15672).
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: %%PROJECT_SLUG%%-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: %%DB_USER%%
+      RABBITMQ_DEFAULT_PASS: %%DB_PASSWORD%%
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+%%/if%%
+
+volumes:
+  %%PROJECT_SLUG%%_pgdata:
+%%#if OBJECT_STORE%%
+  %%PROJECT_SLUG%%_miniodata:
+%%/if%%

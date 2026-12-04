@@ -1,0 +1,109 @@
+# syntax=docker/dockerfile:1
+#
+# Dockerfile.control-relay — multi-stage image for the RAC Control Relay (:4700).
+#
+# The control-relay is the ONE piece of this system that is cleanly
+# containerizable and horizontally scalable: it holds no model logic and no host
+# credentials — it is a stateless broker sitting in front of EXTERNAL Postgres +
+# Redis. Run N replicas behind a load balancer; they share durable state via
+# DATABASE_URL and fan out events / route commands across instances via REDIS_URL.
+#
+# ── Reachability caveat ──────────────────────────────────────────────────────
+# When RELAY_STORAGE=postgres the container needs a REACHABLE Postgres
+# (DATABASE_URL), and when RELAY_BROADCAST=redis it needs a REACHABLE Redis
+# (REDIS_URL) — see docker-compose.yml at the repo root, which wires both.
+# With the built-in defaults (RELAY_STORAGE=sqlite, RELAY_BROADCAST=memory) it
+# runs standalone, BUT it is then single-instance and its SQLite file lives
+# inside the container — mount a volume at /app/.relay-data to persist it.
+#
+# ── node:sqlite is experimental ──────────────────────────────────────────────
+# The default storage engine is Node's built-in `node:sqlite` (no native dep).
+# On Node 22 it is gated behind `--experimental-sqlite`, so the runtime CMD
+# passes that flag. control-relay/src/config.ts imports the SQLite adapter at
+# module load even in postgres mode, so the flag is required regardless of
+# RELAY_STORAGE. (Drop the flag once the project moves to a Node where node:sqlite
+# is flag-free.)
+#
+# Build context is ./control-relay (see docker-compose.yml). This Dockerfile
+# lives in deploy/ so all deploy stubs sit together. control-relay/.dockerignore
+# trims the context (node_modules/dist/test/…) so Fly deploys stay fast; the COPY
+# steps below only pull the manifest + tsconfig + src, so nothing else is baked in.
+
+# ----------------------------------------------------------------------------
+# Stage 1 — build: install ALL deps (incl. tsc) and compile TS -> dist/.
+# ----------------------------------------------------------------------------
+FROM node:22-alpine AS build
+WORKDIR /app
+
+# control-relay pulls `playwright` as a devDependency (used only by the local
+# web-test-client script). Skip its browser download — CI/build never need it.
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+
+# Manifest first for layer-cached dependency installs.
+COPY package.json package-lock.json ./
+RUN npm ci
+
+# Source + tsconfig, then compile (tsc -p tsconfig.json -> dist/src/index.js).
+COPY tsconfig.json ./
+COPY src ./src
+RUN npm run build
+
+# ----------------------------------------------------------------------------
+# Stage 2 — runtime: production deps only + the compiled JS. No tsc/tsx.
+# ----------------------------------------------------------------------------
+FROM node:22-alpine AS runtime
+ENV NODE_ENV=production
+WORKDIR /app
+
+# Runtime dependencies only (pg, redis, ws, zod) — no dev toolchain.
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+
+# Compiled output from the build stage.
+COPY --from=build /app/dist ./dist
+
+# Durable dir for the DEFAULT sqlite backend (mount a volume here to persist it).
+# Owned by the unprivileged `node` user the image already ships with.
+RUN mkdir -p /app/.relay-data && chown -R node:node /app
+USER node
+
+# ── Configuration (all via env; full table in deploy/DEPLOYMENT.md) ──────────
+# Bind 0.0.0.0 so the published port is reachable (config.ts defaults to loopback,
+# which would be invisible outside the container). Because 0.0.0.0 is ROUTABLE,
+# the EXPOSURE GATE (config.ts assertSafeToServe) refuses to start unless the
+# three secrets/transport vars below are set — the container will exit 1 otherwise.
+ENV PORT=4700 \
+    HOST=0.0.0.0 \
+    RELAY_STORAGE=sqlite \
+    RELAY_BROADCAST=memory \
+    DB_PATH=/app/.relay-data/relay.sqlite
+# DB_PATH is pinned so the default sqlite file lands in the pre-created,
+# node-owned dir that the volume-mount note below targets (otherwise config.ts
+# derives it relative to the compiled entry, e.g. /app/dist/.relay-data).
+#
+# REQUIRED for a routable (0.0.0.0) bind — the container EXITS 1 without them:
+#   RELAY_ADMIN_TOKEN — a strong secret (the unset dev fallback is a KNOWN public
+#                       value — SEC-1).
+#   RELAY_SECRETS_KEY — 64-hex / base64 of 32 bytes; the vault at-rest key (the
+#                       unset fallback is derived + guessable — SEC-7).
+#   transport         — EXACTLY ONE of: RELAY_TLS_CERT_FILE + RELAY_TLS_KEY_FILE
+#                       (native TLS) · RELAY_TRUST_PROXY=1 (TLS at an upstream
+#                       ingress; also set RELAY_TRUSTED_PROXY_HOPS to the proxy
+#                       count) · RELAY_ALLOW_INSECURE=1 (plaintext on a trusted
+#                       private network only) — SEC-2.
+# Also:
+#   DATABASE_URL      — REQUIRED when RELAY_STORAGE=postgres.
+#   REDIS_URL         — REQUIRED when RELAY_BROADCAST=redis.
+#   RELAY_INSTANCE_ID — stable per-replica id (multi-instance runner ownership).
+# See docker-compose.yml for a working, gate-satisfying env set.
+
+EXPOSE 4700
+
+# Liveness against the relay's own /health (uses Node's global fetch — no curl in
+# the alpine base). Exits 0 only on a 2xx.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||4700)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+# `--experimental-sqlite` — see the node:sqlite note at the top of this file.
+CMD ["node", "--experimental-sqlite", "dist/src/index.js"]

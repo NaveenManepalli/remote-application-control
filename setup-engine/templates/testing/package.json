@@ -1,0 +1,16 @@
+{
+  "name": "%%PROJECT_SLUG%%-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "%%PROJECT_NAME%% end-to-end tests (Playwright). Built alongside the app.",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "test:ui": "playwright test --ui",
+    "report": "playwright show-report",
+    "codegen": "playwright codegen"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.48.0"
+  }
+}

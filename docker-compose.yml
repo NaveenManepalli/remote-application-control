@@ -1,0 +1,135 @@
+# docker-compose.yml — the SCALABLE control plane for Remote Application Control.
+#
+# Brings up the horizontally-scalable half of the system:
+#   postgres       — durable shared store (RELAY_STORAGE=postgres)
+#   redis          — cross-instance event fan-out + command routing (RELAY_BROADCAST=redis)
+#   control-relay  — the STATELESS broker on :4700 (scale to N replicas sharing pg+redis)
+#
+# ── NOT in this compose: the agent-runner. ───────────────────────────────────
+# The runner reuses the host's Claude Code login and needs the project workspaces
+# on disk, so it runs on the DEV BOX / a trusted VM and dials OUT to the relay via
+# `npm run bridge`. See deploy/Dockerfile.agent-runner (honest caveats) and
+# deploy/DEPLOYMENT.md §3. The mobile app / web-test-client connect to the relay
+# from the outside with the admin token.
+#
+# ── Quick start ──────────────────────────────────────────────────────────────
+#   RELAY_ADMIN_TOKEN=$(openssl rand -hex 24) \
+#   RELAY_SECRETS_KEY=$(openssl rand -hex 32) docker compose up --build
+#   curl http://127.0.0.1:4700/health
+#
+# EXPOSURE GATE: the relay binds 0.0.0.0 (routable), so it REFUSES to start unless
+# all three hold (see control-relay/src/config.ts assertSafeToServe):
+#   • RELAY_ADMIN_TOKEN  set (not the dev default)               — SEC-1
+#   • RELAY_SECRETS_KEY  set (64-hex / base64 of 32 bytes)       — SEC-7
+#   • a transport decision: RELAY_ALLOW_INSECURE=1 (plaintext on a trusted private
+#     network, as below) OR RELAY_TRUST_PROXY=1 behind a TLS-terminating ingress
+#     OR RELAY_TLS_CERT_FILE+RELAY_TLS_KEY_FILE                  — SEC-2
+# The defaults below are KNOWN dev values (NOT secrets) so a laptop `docker compose
+# up` works; OVERRIDE all three before exposing the relay to a real network, and
+# put TLS in front (swap ALLOW_INSECURE for TRUST_PROXY + an HTTPS ingress).
+#
+# Validate without building:  docker compose config
+
+name: rac-control-plane
+
+services:
+  # ── Durable shared store ────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-relay}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-relay}
+      POSTGRES_DB: ${POSTGRES_DB:-relay}
+    ports:
+      # Non-default host port (55432) to avoid clashing with a local Postgres.
+      - "${POSTGRES_PORT:-55432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-relay} -d ${POSTGRES_DB:-relay}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # ── Cross-instance broadcaster ──────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    # Dev fan-out only — disable persistence so nothing durable lives in Redis
+    # (the event store of record is Postgres).
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      # Non-default host port (6380) to avoid clashing with a local Redis.
+      - "${REDIS_PORT:-6380}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # ── The stateless broker (scale this) ───────────────────────────────────────
+  control-relay:
+    build:
+      # Context is the sub-project; the Dockerfile lives with the other deploy
+      # stubs in deploy/ (referenced up-and-over from the context).
+      context: ./control-relay
+      dockerfile: ../deploy/Dockerfile.control-relay
+    environment:
+      PORT: "4700"
+      HOST: "0.0.0.0"
+      RELAY_STORAGE: postgres
+      # In-network DNS names + default ports (NOT the remapped host ports above).
+      DATABASE_URL: postgres://${POSTGRES_USER:-relay}:${POSTGRES_PASSWORD:-relay}@postgres:5432/${POSTGRES_DB:-relay}
+      RELAY_BROADCAST: redis
+      REDIS_URL: redis://redis:6379
+      RELAY_INSTANCE_ID: relay-a
+      # Exposure-gate vars (0.0.0.0 bind). Defaults are KNOWN dev values — override
+      # ALL of these before exposing the relay (see the header note).
+      RELAY_ADMIN_TOKEN: ${RELAY_ADMIN_TOKEN:-dev-admin-change-me}
+      RELAY_SECRETS_KEY: ${RELAY_SECRETS_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+      # Plaintext on a trusted private network. For real exposure, DELETE this and
+      # set RELAY_TRUST_PROXY=1 behind a TLS-terminating ingress (or RELAY_TLS_*).
+      RELAY_ALLOW_INSECURE: "1"
+    ports:
+      - "${RELAY_PORT:-4700}:4700"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ── Horizontal-scale demo: a SECOND relay instance on 4701 ──────────────────
+  # Uncomment to prove cross-instance routing on ONE box: a client on relay-b can
+  # drive a runner whose live gateway connection is held by relay-a — the command
+  # is routed b->a and the resulting events are fanned a->b, both via Redis, while
+  # both instances read/write the same Postgres. A DISTINCT RELAY_INSTANCE_ID is
+  # REQUIRED so runner ownership is attributed to the right node.
+  #
+  # relay-b:
+  #   build:
+  #     context: ./control-relay
+  #     dockerfile: ../deploy/Dockerfile.control-relay
+  #   environment:
+  #     PORT: "4700"
+  #     HOST: "0.0.0.0"
+  #     RELAY_STORAGE: postgres
+  #     DATABASE_URL: postgres://${POSTGRES_USER:-relay}:${POSTGRES_PASSWORD:-relay}@postgres:5432/${POSTGRES_DB:-relay}
+  #     RELAY_BROADCAST: redis
+  #     REDIS_URL: redis://redis:6379
+  #     RELAY_INSTANCE_ID: relay-b
+  #     RELAY_ADMIN_TOKEN: ${RELAY_ADMIN_TOKEN:-dev-admin-change-me}
+  #     RELAY_SECRETS_KEY: ${RELAY_SECRETS_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+  #     RELAY_ALLOW_INSECURE: "1"
+  #   ports:
+  #     - "${RELAY_B_PORT:-4701}:4700"
+  #   depends_on:
+  #     postgres:
+  #       condition: service_healthy
+  #     redis:
+  #       condition: service_healthy
+  #   restart: unless-stopped
+
+volumes:
+  pgdata:

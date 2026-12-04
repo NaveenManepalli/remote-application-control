@@ -1,0 +1,52 @@
+# ---- Java / Maven (%%BACKEND_DIR%%) ----
+target/
+*.class
+*.jar
+*.war
+!.mvn/wrapper/maven-wrapper.jar
+.mvn/
+
+# ---- Node / Next.js (%%FRONTEND_DIR%%) ----
+node_modules/
+.next/
+out/
+dist/
+*.tsbuildinfo
+next-env.d.ts
+
+# ---- Python (%%ML_DIR%%) ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+*.egg-info/
+
+# ---- Playwright ----
+playwright/node_modules/
+playwright/playwright-report/
+playwright/test-results/
+playwright/.cache/
+
+# ---- Secrets / env ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ---- IDE / OS ----
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# ---- Local data / artifacts ----
+*.local
+var/
+**/var/
+
+# Keep specs
+!docs/
+!developer-docs/

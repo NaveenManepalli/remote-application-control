@@ -1,0 +1,31 @@
+{
+  "name": "@rac/agent-runner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Phase 2 of Remote Application Control — a local Agent Runner that wraps the Claude Agent SDK headless and exposes a REST + WebSocket control API for driving Claude Code on a project workspace.",
+  "bin": {
+    "agent-runner": "./bin/agent-runner.mjs",
+    "agent-runner-bridge": "./bin/agent-runner-bridge.mjs"
+  },
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "dev": "tsx watch src/index.ts",
+    "bridge": "tsx src/relay-bridge.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.json",
+    "test": "node --import tsx --test test/**/*.test.ts",
+    "demo": "tsx scripts/demo-client.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.199",
+    "ws": "^8.18.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.5.13",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

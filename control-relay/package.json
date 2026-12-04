@@ -1,0 +1,35 @@
+{
+  "name": "@rac/control-relay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Phase 3 of Remote Application Control — the Control Relay: a cloud broker between mobile/web clients and agent runners. Auth, project registry, replayable event store (SQLite), permission relay, and a runner dial-out gateway.",
+  "bin": {
+    "control-relay": "./bin/control-relay.mjs"
+  },
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "start:pg": "tsx src/index.ts",
+    "dev": "tsx watch src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.json",
+    "test": "node --import tsx --test test/**/*.test.ts",
+    "test:pg": "node --import tsx --test test/storage-postgres.test.ts",
+    "cluster": "node scripts/dev-cluster.mjs",
+    "web-client": "tsx scripts/web-test-client.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.22.0",
+    "redis": "^4.7.1",
+    "ws": "^8.18.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/pg": "^8.20.0",
+    "@types/ws": "^8.5.13",
+    "playwright": "^1.61.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

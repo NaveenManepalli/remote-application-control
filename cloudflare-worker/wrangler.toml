@@ -1,0 +1,15 @@
+name = "rac-finder"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+
+# Workers KV — stores { account sub -> current relay URL }. Create it once with:
+#   npx wrangler kv namespace create RELAYS
+# then paste the printed id below (replace REPLACE_WITH_YOUR_KV_ID).
+[[kv_namespaces]]
+binding = "RELAYS"
+id = "REPLACE_WITH_YOUR_KV_ID"
+
+# Allowed Google client IDs (the token audiences) — PUBLIC, not secret. Replace
+# with your own WEB + DESKTOP client IDs; a token minted for any other app is rejected.
+[vars]
+GOOGLE_CLIENT_IDS = "YOUR_WEB_CLIENT_ID.apps.googleusercontent.com,YOUR_DESKTOP_CLIENT_ID.apps.googleusercontent.com"

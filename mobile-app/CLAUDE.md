@@ -1,0 +1,5 @@
+# mobile-app
+
+The Expo / React Native mobile client for **Remote Application Control** — Phase 4 of the project. It is a thin **client of the Control Relay** (see `../control-relay`): it talks to nothing else, driving coding agents on your dev box entirely through the relay's REST + WebSocket contract. The UI is a chat-style project list, a streaming per-project thread with inline permission approvals, and an in-chat live dashboard. Run it in a browser with `npm run web` (react-native-web) or on a phone with `npx expo start` + Expo Go. Key directories: `src/relay` (the typed relay client, `ProjectStream`, and the wire-protocol mirror), `src/state` (the zustand store, the pure event-fold reducer, and AsyncStorage persistence), and `src/screens` (Connect, Projects, Thread, Dashboard); shared UI lives in `src/components/ui.tsx` and design tokens in `src/theme.ts`. See `README.md` for the full run/verify guide and `../control-relay/RELAY-PROTOCOL.md` for the authoritative contract.
+
+@AGENTS.md

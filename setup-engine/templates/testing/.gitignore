@@ -1,0 +1,21 @@
+# %%PROJECT_NAME%% — test app ignore rules
+# Scope: the %%TESTING_DIR%%/ workspace (Playwright + Node e2e).
+# Only dependencies, generated run output, and local secrets are ignored.
+# Frozen reports live in testing-docs/ and are committed — never ignored.
+
+# Dependencies
+node_modules/
+
+# Generated test output (regenerated on every run)
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+
+# Local environment overrides — never commit secrets
+.env
+.env.local
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db

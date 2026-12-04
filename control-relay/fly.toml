@@ -1,0 +1,69 @@
+# fly.toml — Fly.io deployment for the RAC Control Relay (Phase P-A, production).
+#
+# This deploys the ONE cloud-hostable piece of the system: the stateless broker.
+# The agent-runner stays on YOUR machine (it needs your Claude Code login + your
+# files) and dials OUT to this relay — so nothing on your box is exposed inbound.
+#
+# ── What this file assumes ───────────────────────────────────────────────────
+#   • Image is built from deploy/Dockerfile.control-relay (multi-stage; compiles
+#     to dist/src/index.js, runs with --experimental-sqlite for node:sqlite).
+#   • Durable state lives in Fly Postgres (DATABASE_URL, set by `fly postgres attach`).
+#   • A SINGLE relay machine (min 1, never auto-stopped — it must hold the runner's
+#     live WS). Broadcast is in-memory (no Redis needed, cheaper). NOTE: the
+#     orphaned-run reconciliation sweep runs ONLY under the in-memory broadcaster
+#     (it is gated on the broadcaster TYPE, not the machine count) — so keep
+#     RELAY_BROADCAST=memory for a single machine. Switch to RELAY_BROADCAST=redis
+#     ONLY together with `fly scale count >=2` (Redis on one machine buys nothing
+#     AND silently turns reconciliation off). See deploy/DEPLOYMENT-FLY.md.
+#   • TLS terminates at Fly's edge (https/wss), which forwards HTTP to the app —
+#     so RELAY_TRUST_PROXY=1 satisfies the exposure gate securely (no cleartext
+#     leaves Fly; only the in-datacenter hop from edge→app is plaintext).
+#
+# Set `app` + `primary_region`, then follow deploy/DEPLOYMENT-FLY.md.
+
+app = "rac-relay-example"     # <- change to your own unique name
+primary_region = "bom"       # <- bom = Mumbai, sin = Singapore, iad = US-East. Pick nearest you.
+
+
+[build]
+  # The Dockerfile lives with the other deploy stubs; the build CONTEXT is this
+  # sub-project (control-relay/), exactly as docker-compose.yml wires it. Deploy
+  # from this directory:  cd control-relay && fly deploy
+  # The image only COPYs package*.json, tsconfig.json, and src/ — all inside this
+  # context — so the out-of-context Dockerfile path is fine for buildkit. If the
+  # Fly REMOTE builder ever rejects it, use `fly deploy --local-only` (builds with
+  # your local Docker — the exact `docker build -f ../deploy/... .` verified here).
+  dockerfile = "../deploy/Dockerfile.control-relay"
+
+# ── Non-secret runtime config (secrets go via `fly secrets set`, never here) ──
+[env]
+  PORT = "4700"
+  HOST = "0.0.0.0"                 # routable bind → the exposure gate is ACTIVE (below)
+  RELAY_STORAGE = "postgres"       # durable state in Fly Postgres (DATABASE_URL secret)
+  RELAY_BROADCAST = "memory"       # single machine; "redis"+REDIS_URL ONLY with fly scale count>=2 (see note above)
+  RELAY_TRUST_PROXY = "1"          # TLS terminates at Fly's edge → gate transport OK
+  RELAY_TRUSTED_PROXY_HOPS = "1"   # Fly appends exactly one X-Forwarded-For hop
+  # Optional (recommended if you use the Expo *web* client — native apps send no Origin):
+  #   RELAY_CORS_ORIGINS = "https://your-web-origin"
+  # RELAY_INSTANCE_ID is left unset → a random per-process id (unique per machine).
+  # Set it (or use RELAY_PUSH=expo, EXPO_PUSH_ACCESS_TOKEN) as needed — see config.ts.
+
+# ── Public HTTP/WS service (Fly edge does TLS + http→https redirect) ──────────
+[http_service]
+  internal_port = 4700
+  force_https = true               # clients must use https/wss
+  auto_stop_machines = false       # the relay must stay up to hold the runner dial-out WS
+  auto_start_machines = true
+  min_machines_running = 1         # never scale to zero (would drop the runner connection)
+
+  # Liveness: Fly polls the relay's own open /health (2xx = healthy).
+  [[http_service.checks]]
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "10s"
+    method = "get"
+    path = "/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"                 # generous for a broker; bump if you scale event volume

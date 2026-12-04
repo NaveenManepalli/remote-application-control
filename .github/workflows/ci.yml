@@ -1,0 +1,147 @@
+# CI — Remote Application Control
+#
+# What this workflow HONESTLY exercises (and what it does not):
+#
+#   ✔ `npm ci` + `npm run typecheck` for ALL four sub-projects.
+#   ✔ `npm test` for control-relay (protocol · hub · storage, sqlite path),
+#     mobile-app (pure reducer), and agent-runner (offline unit tests: protocol
+#     schemas + the SDK-message→event mapper — the SDK import is type-only, so no
+#     login/network is touched).
+#   ✔ An OPTIONAL job that runs the Postgres storage test against a real
+#     `postgres:16` service container.
+#   ✔ `docker compose config` validation of the repo's deploy stub.
+#
+#   ✗ NOT run here (cannot/should not run in CI):
+#     • Any REAL Claude turn. The agent-runner's REASON FOR EXISTING is to drive
+#       billable Claude turns via the host's Claude Code login (`npm run demo`, the
+#       relay bridge, the end-to-end four-process loop). That needs the machine
+#       login and costs money — verified by hand / on the dev box, never in CI.
+#     • The setup-engine SMOKE test — it spawns the real CLI, runs `git`, renders
+#       dashboard.html via jsdom, and validates a generated `docker compose config`.
+#       GitHub runners DO have Docker + git, so it CAN be promoted to a dedicated
+#       job; it's kept out of the fast matrix here (typecheck only) to stay quick.
+#     • The mobile Expo web bundle / native build.
+#
+# Node version note: repo dev uses Node 23, but CI pins Node 22 (>=20 required).
+# The control-relay's default storage is Node's built-in `node:sqlite`, which is
+# EXPERIMENTAL on Node 22 and gated behind `--experimental-sqlite` — the test job
+# sets that via NODE_OPTIONS. Drop the flag once the project moves to a Node that
+# ships node:sqlite without it.
+
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+# Cancel superseded runs on the same ref.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # control-relay carries `playwright` as a devDependency (local web-test-client
+  # only). Skip its browser download on every `npm ci` — CI never needs browsers.
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
+jobs:
+  # ── Typecheck all four packages; unit-test the three with CI-safe tests. ─────
+  check:
+    name: check (${{ matrix.package }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Typecheck only — smoke test needs the real CLI + git + docker (see header).
+          - package: setup-engine
+            run_tests: "false"
+          # Offline unit tests run; the runner's LIVE billable Claude turn does not.
+          - package: agent-runner
+            run_tests: "true"
+          # protocol + hub + storage (sqlite path, under --experimental-sqlite).
+          - package: control-relay
+            run_tests: "true"
+          # Pure event-fold reducer (imports only protocol types — zero react-native).
+          - package: mobile-app
+            run_tests: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ${{ matrix.package }}/package-lock.json
+
+      - name: install (npm ci)
+        working-directory: ${{ matrix.package }}
+        run: npm ci
+
+      - name: typecheck
+        working-directory: ${{ matrix.package }}
+        run: npm run typecheck
+
+      - name: test
+        if: ${{ matrix.run_tests == 'true' }}
+        working-directory: ${{ matrix.package }}
+        # --experimental-sqlite is required by control-relay's node:sqlite storage
+        # tests; it is inert (accepted, unused) for agent-runner and mobile-app.
+        env:
+          NODE_OPTIONS: --experimental-sqlite
+        run: npm test
+
+  # ── OPTIONAL: exercise the PostgresStorage adapter against a real Postgres. ──
+  # The test SKIPS gracefully when pg is unreachable, so a service hiccup degrades
+  # to a no-op rather than a false failure. It proves the Postgres path is
+  # behaviour-compatible with the default SQLite one.
+  storage-postgres:
+    name: control-relay storage (postgres)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: relay
+          POSTGRES_PASSWORD: relay
+          POSTGRES_DB: relay
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U relay -d relay"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: control-relay/package-lock.json
+
+      - name: install (npm ci)
+        working-directory: control-relay
+        run: npm ci
+
+      - name: postgres storage test (test:pg)
+        working-directory: control-relay
+        # The pg adapter path does NOT import node:sqlite, so no flag is needed.
+        env:
+          DATABASE_URL: postgres://relay:relay@127.0.0.1:5432/relay
+        run: npm run test:pg
+
+  # ── Validate the deploy stub. ────────────────────────────────────────────────
+  # `docker compose config` fully parses + interpolates docker-compose.yml. This is
+  # the same validation the setup-engine smoke test performs on GENERATED compose
+  # files; here it guards this repo's own control-plane stub.
+  compose-validate:
+    name: docker compose config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: validate docker-compose.yml
+        run: docker compose config -q

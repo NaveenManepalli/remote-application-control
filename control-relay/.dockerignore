@@ -1,0 +1,18 @@
+# .dockerignore — keep the build context small + deploys fast (Fly uploads it).
+# The Dockerfile only COPYs package*.json, tsconfig.json, and src/, so excluding
+# everything below never affects the image — it just avoids shipping large,
+# irrelevant files to the builder.
+node_modules
+dist
+.relay-data
+coverage
+*.log
+.env
+.env.*
+.git
+.DS_Store
+# local dev/test artifacts not needed to build the image
+test
+scripts
+playwright-report
+test-results

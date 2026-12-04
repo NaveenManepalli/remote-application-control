@@ -1,0 +1,100 @@
+# syntax=docker/dockerfile:1
+#
+# Dockerfile.agent-runner — BEST-EFFORT image for the RAC Agent Runner (:4600).
+#
+# ============================================================================
+#  READ THIS FIRST — the agent-runner is NOT cleanly containerizable.
+# ============================================================================
+#  The runner wraps the Claude Agent SDK, which spawns the local `claude` (Claude
+#  Code) binary and drives real turns. That means, at runtime, it depends on TWO
+#  things a stateless, anonymous container does NOT have:
+#
+#    1. THE HOST'S CLAUDE CODE LOGIN.  The runner deliberately uses NO
+#       ANTHROPIC_API_KEY — it inherits whatever the machine is logged into
+#       (`claude` OAuth credentials, e.g. ~/.claude on Linux, and on macOS the
+#       login can live in the Keychain, which a Linux container cannot read at
+#       all). Without those credentials mounted in, the SDK cannot start a turn.
+#
+#    2. THE PROJECT WORKSPACES ON DISK.  Projects are registered by ABSOLUTE
+#       PATH (POST /projects {name, path}); the SDK reads and edits those files.
+#       The exact same paths must exist and be readable/writable inside the
+#       container, or every run targets the wrong (empty) tree.
+#
+#  Because of this, the HONEST production topology is: run the agent-runner
+#  DIRECTLY ON THE DEV BOX / a trusted VM that is already logged into Claude Code
+#  and already holds the repos — then let it dial OUT to the relay via the bridge
+#  (`npm run bridge`, no inbound port needed). It is NOT a fleet-scalable,
+#  anonymous cloud container. Cloud runner provisioning (VM-per-project with a
+#  managed login) is deferred — see developer-docs/INFRA-MANAGEMENT.md and
+#  security/SECURITY-FINDINGS.md.
+#
+#  This image is provided anyway for the SELF-HOSTED VM case (a box you control,
+#  where you can mount the credentials + workspaces described below). The relay
+#  (deploy/Dockerfile.control-relay) is the piece meant to scale — not this one.
+#
+#  ── Required mounts / env when you DO run this container (self-hosted VM) ────
+#    • Claude Code login  — mount the host credential dir read-only, e.g.
+#        -v $HOME/.claude:/home/node/.claude:ro
+#      (must be a login the container's OS can actually read — Linux creds, not a
+#      macOS Keychain entry). The `claude` CLI must also be present on PATH inside
+#      the container; install it in a derived image, e.g.
+#        RUN npm i -g @anthropic-ai/claude-code
+#      (left OUT of this base image on purpose — version + login are yours to own).
+#    • Project workspaces — mount each registered repo at the SAME absolute path
+#      used in POST /projects, e.g.  -v /work/my-repo:/work/my-repo
+#    • DATA_DIR volume    — persist the runner's JSON registry + per-run event
+#      logs:  -v runner-data:/app/.runner-data
+#    • Match uid/gid on the mounts to the `node` user (uid 1000) or run with
+#      --user to avoid permission errors on the mounted creds/workspaces.
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# Stage 1 — build: install ALL deps (incl. tsc) and compile TS -> dist/.
+# ----------------------------------------------------------------------------
+FROM node:22-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY tsconfig.json ./
+COPY src ./src
+RUN npm run build
+
+# ----------------------------------------------------------------------------
+# Stage 2 — runtime: production deps only + the compiled JS.
+# NOTE: the `claude` CLI is NOT installed here (see the caveat block above) —
+# add it in a derived image once you own the version + login story.
+# ----------------------------------------------------------------------------
+FROM node:22-alpine AS runtime
+ENV NODE_ENV=production
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+COPY --from=build /app/dist ./dist
+
+# Durable dir for the runner's project registry + per-run event logs.
+RUN mkdir -p /app/.runner-data && chown -R node:node /app
+USER node
+
+# ── Configuration (all via env) ──────────────────────────────────────────────
+# Bind 0.0.0.0 so the published port is reachable from the host (config defaults
+# to loopback). The runner intentionally holds NO ANTHROPIC_API_KEY.
+ENV PORT=4600 \
+    HOST=0.0.0.0 \
+    DATA_DIR=/app/.runner-data
+# DEFAULT_PERMISSION_MODE — leave `default` (human-in-the-loop). Do NOT set
+#                           bypassPermissions for remote-driven runs (SEC-5).
+
+EXPOSE 4600
+
+# Liveness against the runner's own /health (Node global fetch — no curl needed).
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||4600)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+# Default entrypoint: the local runner REST + WS server on :4600.
+#
+# The relay BRIDGE (dial-out) is a SEPARATE process — the compiled entry is
+# dist/src/relay-bridge.js. Run it as a sidecar / second container / `docker exec`
+# with:  RELAY_URL, RUNNER_API, RUNNER_ENROLLMENT_TOKEN, RUNNER_NAME set, e.g.
+#   node dist/src/relay-bridge.js
+# (see developer-docs/INFRA-MANAGEMENT.md §2 for the full four-process loop).
+CMD ["node", "dist/src/index.js"]

@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>%%PROJECT_NAME%% — Build Dashboard</title>
+  <style>
+    :root {
+      --bg:%%COLOR_BG%%; --surface:#111115; --surface2:#18181b; --border:#27272a;
+      --text:#f4f4f5; --muted:#a1a1aa; --accent:%%ACCENT_COLOR%%; --blue:#3b82f6;
+      --green:#00c758; --amber:#fcbb00; --red:#f87171;
+      --sans:%%FONT_SANS%%; --mono:%%FONT_MONO%%;
+    }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { background:var(--bg); color:var(--text); font-family:var(--sans); -webkit-font-smoothing:antialiased; line-height:1.5; }
+    .wrap { max-width:1100px; margin:0 auto; padding:32px 24px 64px; }
+    .eyebrow { font-family:var(--mono); text-transform:uppercase; letter-spacing:.18em; font-size:.7rem; color:var(--accent); }
+    h1 { font-size:2rem; font-weight:600; letter-spacing:-.01em; margin-top:6px; }
+    h2 { font-size:1.05rem; font-weight:600; margin:0 0 14px; }
+    .sub { color:var(--muted); margin-top:6px; font-size:.95rem; }
+    .row { display:flex; flex-wrap:wrap; gap:16px; }
+    .card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:20px; }
+    section { margin-top:32px; }
+
+    /* hero */
+    .hero { display:flex; align-items:center; gap:32px; flex-wrap:wrap; }
+    .ring { --p:0; width:160px; height:160px; border-radius:50%; flex:0 0 auto;
+      background:conic-gradient(var(--accent) calc(var(--p)*1%), #1f1f25 0);
+      display:grid; place-items:center; }
+    .ring .inner { width:124px; height:124px; border-radius:50%; background:var(--bg); display:grid; place-items:center; text-align:center; }
+    .ring .pct { font-size:2.2rem; font-weight:700; }
+    .ring .lbl { font-family:var(--mono); font-size:.6rem; text-transform:uppercase; letter-spacing:.15em; color:var(--muted); }
+    .hero .meta { flex:1 1 280px; }
+    .stats { display:flex; gap:24px; margin-top:14px; flex-wrap:wrap; }
+    .stat .n { font-size:1.5rem; font-weight:600; }
+    .stat .k { font-family:var(--mono); font-size:.65rem; text-transform:uppercase; letter-spacing:.12em; color:var(--muted); }
+
+    /* layer bars */
+    .bars { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:14px; }
+    .bar .top { display:flex; justify-content:space-between; align-items:baseline; }
+    .bar .name { font-weight:500; }
+    .bar .v { font-family:var(--mono); color:var(--accent); font-size:.9rem; }
+    .track { margin-top:8px; height:9px; background:#1f1f25; border-radius:99px; overflow:hidden; }
+    .fill { height:100%; background:var(--accent); border-radius:99px; }
+    .bar .note { color:var(--muted); font-size:.8rem; margin-top:7px; }
+
+    /* phases */
+    .phases { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; }
+    .phase .badge { font-family:var(--mono); font-size:.62rem; text-transform:uppercase; letter-spacing:.1em; padding:3px 8px; border-radius:6px; display:inline-block; }
+    .b-done { background:rgba(212,255,0,.14); color:var(--accent); }
+    .b-prog { background:rgba(252,187,0,.14); color:var(--amber); }
+    .b-todo { background:#1f1f25; color:var(--muted); }
+    .phase h3 { font-size:1rem; margin:10px 0 4px; }
+    .phase p { color:var(--muted); font-size:.85rem; }
+
+    /* lists */
+    .cols { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+    @media (max-width:760px){ .cols{ grid-template-columns:1fr; } }
+    ul { list-style:none; }
+    li { padding:7px 0; border-bottom:1px solid var(--border); font-size:.92rem; display:flex; gap:10px; align-items:flex-start; }
+    li:last-child { border-bottom:0; }
+    .tick { color:var(--accent); flex:0 0 auto; }
+    .todo-mark { color:var(--muted); flex:0 0 auto; }
+    .group { font-family:var(--mono); font-size:.62rem; text-transform:uppercase; letter-spacing:.12em; color:var(--muted); margin:14px 0 4px; }
+    .group:first-child { margin-top:0; }
+    footer { margin-top:40px; color:var(--muted); font-size:.8rem; border-top:1px solid var(--border); padding-top:16px; }
+    code { font-family:var(--mono); color:var(--text); background:var(--surface2); padding:1px 6px; border-radius:5px; font-size:.85em; }
+    a { color:var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="eyebrow">%%PROJECT_NAME%% · Build Dashboard</div>
+    <h1>Project completion status</h1>
+    <p class="sub" id="updated"></p>
+
+    <!-- HERO -->
+    <section class="card hero">
+      <div class="ring" id="ring">
+        <div class="inner">
+          <div class="pct" id="overallPct">0%</div>
+          <div class="lbl">overall</div>
+        </div>
+      </div>
+      <div class="meta">
+        <h2>%%PROJECT_NAME%% — build progress</h2>
+        <p class="sub">%%PROJECT_TAGLINE%% Completion below is a self-assessed estimate of scope, not a precise metric. Anything stubbed or placeholder is called out in the layer note and the dev log.</p>
+        <div class="stats" id="stats"></div>
+      </div>
+    </section>
+
+    <!-- LAYERS -->
+    <section>
+      <h2>By layer</h2>
+      <div class="bars" id="bars"></div>
+    </section>
+
+    <!-- PHASES -->
+    <section>
+      <h2>By phase</h2>
+      <div class="phases" id="phases"></div>
+    </section>
+
+    <!-- COMPLETED / REMAINING -->
+    <section>
+      <h2>What's done &amp; what's left</h2>
+      <div class="cols">
+        <div class="card">
+          <div class="group" style="color:var(--accent)">✓ Completed</div>
+          <ul id="done"></ul>
+        </div>
+        <div class="card">
+          <div class="group" style="color:var(--amber)">▸ Remaining</div>
+          <ul id="todo"></ul>
+        </div>
+      </div>
+    </section>
+
+    <footer id="footer"></footer>
+  </div>
+
+  <script>
+    // ─────────────────────────────────────────────────────────────
+    // EDIT THIS BLOCK to refresh the dashboard (or ask Claude to).
+    // Seeded to zero at scaffold time; bump each value as slices land.
+    // Notes/items may use **bold** — it renders as <b> and is HTML-safe.
+    // ─────────────────────────────────────────────────────────────
+    const DATA = {
+      updated: "%%SCAFFOLD_DATE%%",
+      overall: 0,                  // self-assessed, indicative
+      stats: [
+        { n: "0", k: "test reports · all green" },
+        { n: "0/0", k: "phases complete" },
+        { n: "0", k: "services running" },
+      ],
+      layers: [
+%%#each LAYERS%%
+        { name: "%%LAYER_DISPLAY_NAME%%", v: 0, note: "%%LAYER_ROLE%%" },
+%%/each%%
+      ],
+      phases: [
+%%#each PHASES%%
+        { id: "%%PHASE_ID%%", name: "%%PHASE_NAME%%", status: "%%PHASE_STATUS%%", desc: "%%PHASE_DESC%%" },
+%%/each%%
+      ],
+      done: [],
+      todo: [
+        { g: "Next", items: ["Scaffold complete — begin build loop"] },
+      ],
+    };
+
+    // ─── render ───
+    const $ = (id) => document.getElementById(id);
+    // Interpolated DATA strings are user-authored → HTML-escape them, then honor
+    // **bold** as <b>. Escape first so any &, <, > in the text stays inert.
+    const esc = (s) => String(s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    const fmt = (s) => esc(s).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+
+    $("updated").textContent = "Snapshot as of " + DATA.updated + " · self-assessed, indicative";
+    $("overallPct").textContent = DATA.overall + "%";
+    $("ring").style.setProperty("--p", DATA.overall);
+
+    $("stats").innerHTML = DATA.stats.map(s =>
+      `<div class="stat"><div class="n">${esc(s.n)}</div><div class="k">${esc(s.k)}</div></div>`).join("");
+
+    $("bars").innerHTML = DATA.layers.map(l => `
+      <div class="card bar">
+        <div class="top"><span class="name">${esc(l.name)}</span><span class="v">${l.v}%</span></div>
+        <div class="track"><div class="fill" style="width:${l.v}%"></div></div>
+        <div class="note">${fmt(l.note)}</div>
+      </div>`).join("");
+
+    const badge = { done:["b-done","Done"], prog:["b-prog","In progress"], todo:["b-todo","Pending"] };
+    $("phases").innerHTML = DATA.phases.map(p => {
+      const [cls,label] = badge[p.status];
+      return `<div class="card phase">
+        <span class="badge ${cls}">${label}</span>
+        <h3>${esc(p.id)} · ${esc(p.name)}</h3><p>${fmt(p.desc)}</p></div>`;
+    }).join("");
+
+    const renderList = (groups, mark, markClass) => groups.map(grp =>
+      `<div class="group">${esc(grp.g)}</div>` +
+      `<ul>${grp.items.map(i => `<li><span class="${markClass}">${mark}</span><span>${fmt(i)}</span></li>`).join("")}</ul>`
+    ).join("");
+    $("done").parentElement.innerHTML =
+      '<div class="group" style="color:var(--accent)">✓ Completed</div>' + renderList(DATA.done, "✓", "tick");
+    $("todo").parentElement.innerHTML =
+      '<div class="group" style="color:var(--amber)">▸ Remaining</div>' + renderList(DATA.todo, "▸", "todo-mark");
+
+    $("footer").innerHTML =
+      "Percentages are a self-assessed estimate of scope, not a precise metric. " +
+      "Detailed status lives in <code>%%DEV_LOG_RELPATH%%</code> and the frozen test reports in " +
+      "<code>%%TEST_DOCS_PATH%%/</code>. Refresh this file by editing the <code>DATA</code> block at the top — or ask Claude to update it after each build.";
+  </script>
+</body>
+</html>

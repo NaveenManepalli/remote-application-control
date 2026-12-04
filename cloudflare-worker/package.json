@@ -1,0 +1,13 @@
+{
+  "name": "rac-finder",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cloudflare Worker that maps a Google account to its machine's current relay URL, so the app needs no URL field.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^3.90.0"
+  }
+}

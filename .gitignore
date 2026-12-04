@@ -1,0 +1,41 @@
+# Personal-beta local secrets (strong admin token + secrets key) — never commit.
+scripts/.personal-beta.json
+# Google OAuth local config (holds the desktop client SECRET) — never commit.
+scripts/.google-oauth.json
+# Auto-downloaded cloudflared binary (~54 MB) — not source.
+scripts/.bin/
+# Personal-beta run log — may contain a Connect URL; never commit.
+scripts/personal-beta.log
+scripts/*.log
+
+# Runner bridge durable token (per-machine enrollment credential).
+agent-runner/.runner-data/relay-bridge.json
+
+# Local datastores
+control-relay/.relay-data/
+agent-runner/.runner-data/
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Build output
+dist/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+
+# Secrets / local config
+.env
+.env.*
+!.env.example
+
+# Packaged + compiled extension
+*.vsix
+vscode-extension/out/
+
+# Expo
+.expo/
+*.apk
+*.aab

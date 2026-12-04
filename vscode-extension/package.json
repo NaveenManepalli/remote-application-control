@@ -1,0 +1,75 @@
+{
+  "name": "remote-app-control",
+  "displayName": "Remote Application Control",
+  "description": "Start/stop the Remote Application Control backend (relay + runner + tunnel) from VS Code — one click, no terminal, no Tailscale. Shows the phone Connect URL + QR.",
+  "version": "0.3.2",
+  "publisher": "naveenb31",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "remoteAppControl.startCloudflare",
+        "title": "Remote App Control: Start (Cloudflare — from anywhere)"
+      },
+      {
+        "command": "remoteAppControl.startLan",
+        "title": "Remote App Control: Start (LAN — same Wi-Fi)"
+      },
+      {
+        "command": "remoteAppControl.stop",
+        "title": "Remote App Control: Stop"
+      },
+      {
+        "command": "remoteAppControl.showPanel",
+        "title": "Remote App Control: Show Connection Info"
+      },
+      {
+        "command": "remoteAppControl.signInGoogle",
+        "title": "Remote App Control: Sign in with Google"
+      },
+      {
+        "command": "remoteAppControl.logOutGoogle",
+        "title": "Remote App Control: Log out of Google"
+      }
+    ],
+    "configuration": {
+      "title": "Remote Application Control",
+      "properties": {
+        "remoteAppControl.repoRoot": {
+          "type": "string",
+          "default": "",
+          "description": "Absolute path to the Remote Application Control repo (the folder containing scripts/, control-relay/, agent-runner/). Leave blank to auto-detect from the open workspace."
+        },
+        "remoteAppControl.nodePath": {
+          "type": "string",
+          "default": "node",
+          "description": "Path to the Node.js executable used to run the launcher (default: 'node' on PATH)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "vscode:prepublish": "npm run compile",
+    "package": "vsce package"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/qrcode": "^1.5.5",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.7.2"
+  }
+}
